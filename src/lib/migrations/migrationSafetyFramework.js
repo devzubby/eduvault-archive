@@ -60,7 +60,10 @@ export class SafeMigration {
     logger.info(`[Migration ${this.id}] Starting dry-run preview`);
 
     // Find affected documents
-    const query = await this.getAffectedQuery();
+    const baseQuery = await this.getAffectedQuery();
+    const query = checkpoint.lastProcessedId == null
+      ? baseQuery
+      : { $and: [baseQuery, { _id: { $gt: checkpoint.lastProcessedId } }] };
     const affectedCount = await collection.countDocuments(query);
 
     // Get sample records to show impact
@@ -125,9 +128,9 @@ export class SafeMigration {
     const checkpoint = await this.createCheckpoint();
 
     const query = await this.getAffectedQuery();
-    let processedCount = 0;
-    let modifiedCount = 0;
-    let failedCount = 0;
+    let processedCount = checkpoint.processedCount || 0;
+    let modifiedCount = checkpoint.modifiedCount || 0;
+    let failedCount = checkpoint.failedCount || 0;
     const errors = [];
 
     // Process in batches
@@ -153,6 +156,7 @@ export class SafeMigration {
           await this.updateCheckpoint(checkpoint, {
             processedCount,
             modifiedCount,
+            failedCount,
             lastProcessedId: doc._id,
           });
         }
@@ -321,11 +325,16 @@ export class SafeMigration {
     const db = await getDb();
     const checkpoints = db.collection('migration_checkpoints');
 
+    const existing = typeof checkpoints.findOne === 'function'
+      ? await checkpoints.findOne({ migrationId: this.id, completed: false }, { sort: { startedAt: -1 } })
+      : null;
+    if (existing) return existing;
     const checkpoint = {
       migrationId: this.id,
       startedAt: new Date(),
       processedCount: 0,
       modifiedCount: 0,
+      failedCount: 0,
       lastProcessedId: null,
       completed: false,
     };

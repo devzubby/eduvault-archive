@@ -14,6 +14,7 @@ import DragDropUpload from "@/components/DragDropUpload";
 import { useTransactionCenter } from "@/providers/TransactionProvider";
 import { TransactionStatus } from "@/lib/transactions/transaction";
 import PayoutSplits from "@/components/PayoutSplits";
+import AsyncFormStatus from "@/components/common/AsyncFormStatus";
 
 export default function UploadForm() {
   const { state } = useWallet();
@@ -620,16 +621,7 @@ export default function UploadForm() {
         )}
       </div>
 
-      {error && (
-        <div role="alert" aria-live="assertive" className="p-3 mb-4 bg-red-50 border border-red-200 rounded-md">
-          <p className="text-red-600 text-sm">{error}</p>
-        </div>
-      )}
-      {success && (
-        <div role="status" aria-live="polite" className="p-3 mb-4 bg-green-50 border border-green-200 rounded-md">
-          <p className="text-green-600 text-sm">{success}</p>
-        </div>
-      )}
+      <AsyncFormStatus error={error} success={success} onRetry={error ? handleSubmit : undefined} retryLabel="Retry upload" />
 
       <div className="mb-5">
         <TransactionStatusPanel

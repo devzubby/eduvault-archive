@@ -162,6 +162,24 @@ export async function openDispute({
   };
 }
 
+/** Append immutable ownership evidence while the dispute is still reviewable. */
+export async function appendDisputeEvidence({ db, disputeId, actor, evidence, isAdmin = false }) {
+  if (!actor || !evidence || typeof evidence !== 'object') return { success: false, reason: 'evidence_required' };
+  const disputesCol = db.collection('disputes');
+  const queryId = await toObjectId(disputeId);
+  const dispute = await disputesCol.findOne({ _id: queryId });
+  if (!dispute) return { success: false, reason: 'dispute_not_found' };
+  if (!isAdmin && String(dispute.openedBy) !== String(actor) && String(dispute.buyerAddress) !== String(actor)) return { success: false, reason: 'unauthorized_evidence_submit' };
+  if (DISPUTE_TERMINAL_STATUSES.includes(dispute.status)) return { success: false, reason: 'dispute_closed' };
+  const entry = { ...evidence, submittedBy: actor, submittedAt: new Date() };
+  const updated = await disputesCol.findOneAndUpdate(
+    { _id: queryId, status: { $in: [DISPUTE_STATUS.OPENED, DISPUTE_STATUS.REVIEWING] } },
+    { $push: { 'evidenceBundle.ownershipEvidence': entry, history: { status: dispute.status, actor, timestamp: entry.submittedAt, notes: 'Ownership evidence appended' } }, $set: { updatedAt: entry.submittedAt } },
+    { returnDocument: 'after' },
+  );
+  return updated ? { success: true, dispute: updated } : { success: false, reason: 'concurrent_status_mutation' };
+}
+
 /**
  * Transitions dispute through reviewer and maintainer status machine.
  */
