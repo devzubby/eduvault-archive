@@ -5,6 +5,8 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/mongodb";
 import { verifyDashboardToken } from "@/lib/auth/session";
 import { canonicalize } from "@/lib/canonical";
+import { requirePermission } from "@/lib/api/auth";
+import { appendDisputeEvidence } from "@/lib/refunds/disputeWorkflow";
 
 async function getAdminUser(request) {
   const cookieHeader = request.headers.get("cookie") || "";
@@ -66,9 +68,15 @@ export async function PATCH(request) {
     const user = authorization.user;
 
     const body = await request.json();
-    const { disputeId, status, resolution } = body;
-    if (!disputeId || !status) {
+    const { disputeId, status, resolution, evidence } = body;
+    if (!disputeId || (!status && !evidence)) {
       return NextResponse.json({ error: "disputeId and status are required" }, { status: 400 });
+    }
+
+    if (evidence) {
+      const result = await appendDisputeEvidence({ db: await getDb(), disputeId, actor: authorization.user.sub, evidence, isAdmin: true });
+      if (!result.success) return NextResponse.json({ error: result.reason }, { status: result.reason.includes("unauthorized") ? 403 : 400 });
+      return NextResponse.json({ success: true, dispute: normalizeDispute(result.dispute) });
     }
 
     const normalizedStatus = String(status).trim().toLowerCase();

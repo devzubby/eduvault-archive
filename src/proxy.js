@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { isProtectedDashboardPath, verifyDashboardToken } from "@/lib/auth/session";
 import { logger } from "@/lib/logger";
 import { slidingWindowRateLimit } from "@/lib/rateLimit";
+import { recordRateLimitEvent } from "@/lib/api/rateLimitTelemetry";
 
 /**
  * Per-route rate limit rules.
@@ -53,6 +54,7 @@ function applyRateLimiting(request) {
       limit: rule.limit,
       windowMs: rule.windowMs,
     });
+    const telemetry = recordRateLimitEvent({ key: `${rule.label}:${ip}`, route: pathname, ...result });
 
     const rateLimitHeaders = {
       "X-RateLimit-Limit": String(result.limit),
@@ -75,6 +77,7 @@ function applyRateLimiting(request) {
             "Content-Type": "application/problem+json",
             "Retry-After": String(result.retryAfter),
             ...rateLimitHeaders,
+            "X-RateLimit-Blocked": String(telemetry.blocked),
           },
         }
       );
@@ -83,6 +86,7 @@ function applyRateLimiting(request) {
     // Pass through with rate limit info headers
     const response = NextResponse.next();
     Object.entries(rateLimitHeaders).forEach(([k, v]) => response.headers.set(k, v));
+    response.headers.set("X-RateLimit-Blocked", String(telemetry.blocked));
     return response;
   }
 
